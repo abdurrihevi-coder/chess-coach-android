@@ -10,7 +10,7 @@
   const SF = window.MobileStockfish;
 
   const STORAGE_KEY = 'chess_coach_android_v1';
-  const APP_VERSION = '1.0.5';
+  const APP_VERSION = '1.0.6';
   const GITHUB_REPO = 'abdurrihevi-coder/chess-coach-android';
   let availableUpdate = null; // { version, url }
 
@@ -209,7 +209,7 @@
     document.getElementById('m-title').textContent = t('appTitle');
     document.getElementById('m-subtitle').textContent = state.report && state.report.ready
       ? `${state.report.myName} (${state.report.playerColor === 'w' ? t('whiteShort') : t('blackShort')}) ${t('vs')} ${state.report.opponentName}`
-      : tr('تحليل مباريات Chess.com تلقائياً', 'Chess.com oyunlarını otomatik analiz et');
+      : tr('تحليل مباريات Chess.com بالذكاء الاصطناعي و Stockfish', 'Stockfish ve Yapay Zeka ile Chess.com analizi');
     document.getElementById('m-lang-btn').textContent = isTr() ? 'AR' : 'TR';
     const setBtn = document.getElementById('m-settings-btn');
     if (setBtn) setBtn.classList.toggle('active', state.activeTab === 'settings');
@@ -412,7 +412,7 @@
         <div class="m-section-title">${tr('مبارياتك على Chess.com', 'Chess.com Oyunların')}</div>
         <label class="m-label" for="m-username">${tr('اسم المستخدم على Chess.com:', 'Chess.com kullanıcı adı:')}</label>
         <div class="m-row">
-          <input id="m-username" class="m-input" type="text" placeholder="abdurahman784" value="${esc(state.username)}" autocapitalize="none" />
+          <input id="m-username" class="m-input" type="text" placeholder="${tr('اكتب اسم المستخدم...', 'Kullanıcı adı...')}" value="${esc(state.username)}" autocapitalize="none" />
           <button id="m-btn-fetch" class="m-btn m-btn-primary m-btn-sm" type="button">${tr('جلب', 'Getir')}</button>
         </div>
       </div>
