@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Chess Coach AR / TR</title>
+  <link rel="stylesheet" href="src/mobile.css">
+</head>
+<body>
+  <div id="app">
+    <header class="m-header">
+      <div class="m-brand">
+        <div class="m-logo">♞</div>
+        <div class="m-brand-text">
+          <h1 id="m-title">مدرب الشطرنج العربي</h1>
+          <div id="m-subtitle" class="m-sub">تحليل مباريات Chess.com تلقائياً</div>
+        </div>
+      </div>
+      <div class="m-header-actions">
+        <button id="m-lang-btn" class="m-pill-btn" type="button">TR</button>
+        <button id="m-settings-btn" class="m-pill-btn m-icon-pill" type="button" aria-label="Settings">⚙</button>
+      </div>
+    </header>
+
+    <main id="m-main" class="m-main"></main>
+
+    <nav id="m-bottom-nav" class="m-bottom-nav" aria-label="Navigation">
+      <button type="button" class="m-nav-btn active" data-tab="home">
+        <span class="m-nav-ico">🏠</span>
+        <span id="nav-home">الرئيسية</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-tab="overview">
+        <span class="m-nav-ico">📊</span>
+        <span id="nav-overview">الملخص</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-tab="game">
+        <span class="m-nav-ico">♟</span>
+        <span id="nav-game">المباراة</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-tab="mistakes">
+        <span class="m-nav-ico">❌</span>
+        <span id="nav-mistakes">الأخطاء</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-tab="positives">
+        <span class="m-nav-ico">✅</span>
+        <span id="nav-positives">الإيجابيات</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="m-toast" class="m-toast" aria-live="polite"></div>
+
+  <script src="lib/chess.min.js"></script>
+  <script src="src/i18n.js"></script>
+  <script src="src/chess-helpers.js"></script>
+  <script src="src/tactics-explainer.js"></script>
+  <script src="src/board-svg.js"></script>
+  <script src="src/pgn-extractor.js"></script>
+  <script src="src/engine-mobile.js"></script>
+  <script src="src/mobile-app.js"></script>
+</body>
+</html>
