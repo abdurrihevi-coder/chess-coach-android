@@ -10,7 +10,7 @@
   const SF = window.MobileStockfish;
 
   const STORAGE_KEY = 'chess_coach_android_v1';
-  const APP_VERSION = '1.0.6';
+  const APP_VERSION = '1.0.7';
   const GITHUB_REPO = 'abdurrihevi-coder/chess-coach-android';
   let availableUpdate = null; // { version, url }
 
@@ -81,6 +81,104 @@
   let toastTimer = null;
   let aiFullSummaryText = '';
   let aiMoveNotes = {};
+  // Free-move sandbox state for the Game tab
+  let gameSandbox = null; // Chess instance when user moves pieces freely
+  let gameSelectedSq = null;
+  let gameLegalTargets = [];
+  let gameFreeBasePly = null;
+  let gameFreeScore = null;
+  let gameFreeBestSan = '';
+  let gameFreeBestParsed = null;
+  let gameFreeReqToken = 0;
+
+  function resetGameSandbox() {
+    gameFreeReqToken++;
+    SF.cancelEval();
+    gameSandbox = null;
+    gameSelectedSq = null;
+    gameLegalTargets = [];
+    gameFreeBasePly = null;
+    gameFreeScore = null;
+    gameFreeBestSan = '';
+    gameFreeBestParsed = null;
+  }
+
+  function findPositionInReport(fen) {
+    const r = state.report;
+    if (!r || !r.ready || !Array.isArray(r.allMoves) || !r.allMoves.length) return null;
+    if (fen === r.allMoves[0].fenBefore) {
+      return {
+        score: r.startDisplayScore,
+        bestMoveSan: r.allMoves[0].bestMoveSan || '',
+        bestMoveParsed: r.allMoves[0].bestMoveParsed || null
+      };
+    }
+    for (let i = 0; i < r.allMoves.length; i++) {
+      if (fen === r.allMoves[i].fenAfter) {
+        return {
+          score: r.allMoves[i].displayScore,
+          bestMoveSan: r.allMoves[i + 1] ? (r.allMoves[i + 1].bestMoveSan || '') : '',
+          bestMoveParsed: r.allMoves[i + 1] ? (r.allMoves[i + 1].bestMoveParsed || null) : null
+        };
+      }
+    }
+    return null;
+  }
+
+  function evalGameSandbox() {
+    if (!gameSandbox) return;
+    gameFreeReqToken++;
+    const myToken = gameFreeReqToken;
+    SF.cancelEval();
+    const curFen = gameSandbox.fen();
+
+    if (gameSandbox.in_checkmate()) {
+      gameFreeScore = { type: 'mate', value: 0, cp: gameSandbox.turn() === 'w' ? -10000 : 10000 };
+      gameFreeBestSan = '';
+      gameFreeBestParsed = null;
+      return;
+    }
+    if (gameSandbox.in_draw() || gameSandbox.in_stalemate() || gameSandbox.in_threefold_repetition()) {
+      gameFreeScore = { type: 'cp', value: 0, cp: 0 };
+      gameFreeBestSan = '';
+      gameFreeBestParsed = null;
+      return;
+    }
+
+    const matched = findPositionInReport(curFen);
+    if (matched && matched.score) {
+      gameFreeScore = matched.score;
+      gameFreeBestSan = matched.bestMoveSan;
+      gameFreeBestParsed = matched.bestMoveParsed;
+      return;
+    }
+
+    gameFreeBestParsed = null;
+    gameFreeBestSan = '';
+    SF.evaluatePosition(curFen, { depth: 15, movetimeMs: 2200 }, (prog) => {
+      if (myToken !== gameFreeReqToken || !gameSandbox || gameSandbox.fen() !== curFen) return;
+      if (prog.score) gameFreeScore = prog.score;
+      if (prog.bestMove) {
+        const parsed = H.parseUci(prog.bestMove);
+        let san = prog.bestMove;
+        try { const tmp = new Chess(curFen); const mv = tmp.move(parsed); if (mv) san = mv.san; } catch (_) {}
+        gameFreeBestSan = san;
+        gameFreeBestParsed = parsed;
+      }
+      if (state.activeTab === 'game') render();
+    }).then((res) => {
+      if (myToken !== gameFreeReqToken || !res || !gameSandbox || gameSandbox.fen() !== curFen) return;
+      if (res.score) gameFreeScore = res.score;
+      if (res.bestMove) {
+        const parsed = H.parseUci(res.bestMove);
+        let san = res.bestMove;
+        try { const tmp = new Chess(curFen); const mv = tmp.move(parsed); if (mv) san = mv.san; } catch (_) {}
+        gameFreeBestSan = san;
+        gameFreeBestParsed = parsed;
+      }
+      if (state.activeTab === 'game') render();
+    }).catch(() => {});
+  }
   const isTr = () => state.language === 'tr';
   const tr = (ar, tk) => (isTr() ? tk : ar);
   const t = (k, vars) => (I18N ? I18N.t(k, vars) : k);
@@ -526,11 +624,36 @@
     const acc = r.playerAccuracy, accColor = acc >= 80 ? '#81b64c' : acc >= 65 ? '#f7c631' : '#fa412d', deg = Math.round((acc / 100) * 360);
     const total = r.allMoves.length, ply = Math.max(0, Math.min(state.reviewPly, total));
     const move = ply > 0 ? r.allMoves[ply - 1] : null;
-    const fen = move ? move.fenAfter : r.allMoves[0].fenBefore;
-    const score = move ? move.displayScore : r.startDisplayScore;
+    const baseFen = move ? move.fenAfter : r.allMoves[0].fenBefore;
+    const inFree = !!(gameSandbox && gameSandbox.history().length > 0 && gameFreeBasePly === ply);
+    const fen = inFree ? gameSandbox.fen() : baseFen;
+    const score = inFree ? (gameFreeScore || (move ? move.displayScore : r.startDisplayScore)) : (move ? move.displayScore : r.startDisplayScore);
     const flipped = r.playerColor === 'b';
-    const boardSvg = SVG.renderBoardSvg(fen, { size: Math.min(340, window.innerWidth - 78), flipped, playedMove: move ? { from: move.from, to: move.to } : null, bestMove: state.showBestArrow && move ? move.bestMoveParsed : null, showEngineArrows: state.showBestArrow, outerCoords: true, moveBadge: move ? { sq: move.to, color: move.classification.color, symbol: move.classification.symbol } : null, uid: 'mrev' });
-    const chips = r.allMoves.map((m) => `<button type="button" class="m-move-chip ${m.ply === ply ? 'active' : ''}" data-ply="${m.ply}">${m.color === 'w' ? m.moveNumber + '.' : ''}${esc(m.san)}</button>`).join('');
+    const hist = inFree ? gameSandbox.history({ verbose: true }) : [];
+    const playedMove = inFree
+      ? (hist.length ? { from: hist[hist.length - 1].from, to: hist[hist.length - 1].to } : null)
+      : (move ? { from: move.from, to: move.to } : null);
+    const arrowMove = inFree ? gameFreeBestParsed : (move ? move.bestMoveParsed : null);
+    const boardSvg = SVG.renderBoardSvg(fen, {
+      size: Math.min(340, window.innerWidth - 78),
+      flipped,
+      playedMove,
+      bestMove: state.showBestArrow ? arrowMove : null,
+      showEngineArrows: state.showBestArrow,
+      selectedSq: gameSelectedSq,
+      legalTargets: gameLegalTargets,
+      outerCoords: true,
+      moveBadge: !inFree && move ? { sq: move.to, color: move.classification.color, symbol: move.classification.symbol } : null,
+      uid: 'mrev'
+    });
+    const chips = r.allMoves.map((m) => `<button type="button" class="m-move-chip ${!inFree && m.ply === ply ? 'active' : ''}" data-ply="${m.ply}">${m.color === 'w' ? m.moveNumber + '.' : ''}${esc(m.san)}</button>`).join('');
+    const bestLabel = inFree ? gameFreeBestSan : (move ? move.bestMoveSan : '');
+    const statusHtml = inFree
+      ? `<span class="m-badge" style="background:#5c8bb0;color:#fff;">${tr('تحريك حر', 'Serbest Mod')}</span>
+         ${bestLabel ? `<span style="color:#b4e879;font-size:12px;">${t('bestPrefix')} ${esc(bestLabel)}</span>` : ''}`
+      : (move
+          ? `<span class="m-badge" style="background:${move.classification.color};">${esc(move.classification.label)} ${esc(move.classification.symbol)}</span><strong dir="ltr">${move.moveNumber}${move.color === 'w' ? '.' : '...'} ${esc(move.san)}</strong>${bestLabel ? `<span style="color:#b4e879;font-size:12px;">${t('bestPrefix')} ${esc(bestLabel)}</span>` : ''}`
+          : `<strong style="color:#b4e879;">${t('reviewStartPos')}</strong>`);
     return `
       <div class="m-card">
         <div class="m-acc-strip"><div class="m-row"><div class="m-acc-ring" style="background:conic-gradient(${accColor} ${deg}deg, #3a3732 ${deg}deg);"><div class="m-acc-inner">${acc.toFixed(0)}%</div></div><div><div style="font-size:11.5px;color:#b5b1a8;">${t('accuracyLabel')}</div><div style="font-size:14.5px;font-weight:800;color:#fff;">${esc(r.resultLabel)}</div></div></div><span class="m-badge" style="background:#3a3732;color:#b4e879;direction:ltr;">${ply} / ${total}</span></div>
@@ -542,11 +665,12 @@
         </div>
       </div>
       <div class="m-card">
-        <div class="m-board-stage">${renderEvalBar(score, flipped)}<div class="m-board-wrap">${boardSvg}</div></div>
-        <div class="m-review-now">${move ? `<span class="m-badge" style="background:${move.classification.color};">${esc(move.classification.label)} ${esc(move.classification.symbol)}</span><strong dir="ltr">${move.moveNumber}${move.color === 'w' ? '.' : '...'} ${esc(move.san)}</strong>${move.bestMoveSan ? `<span style="color:#b4e879;font-size:12px;">${t('bestPrefix')} ${esc(move.bestMoveSan)}</span>` : ''}` : `<strong style="color:#b4e879;">${t('reviewStartPos')}</strong>`}</div>
+        <div class="m-board-stage">${renderEvalBar(score, flipped)}<div id="m-game-board-host" class="m-board-wrap">${boardSvg}</div></div>
+        <div class="m-review-now">${statusHtml}</div>
         <div class="m-review-nav"><button type="button" id="m-prev" class="m-btn m-btn-secondary" ${ply <= 0 ? 'disabled' : ''}>${t('reviewPrev')}</button><button type="button" id="m-next" class="m-btn m-btn-primary" ${ply >= total ? 'disabled' : ''}>${t('reviewNext')}</button></div>
+        ${inFree ? `<div class="m-review-nav"><button type="button" id="m-game-undo" class="m-btn m-btn-secondary">${esc(t('zoomUndo'))}</button><button type="button" id="m-game-reset" class="m-btn m-btn-primary">${esc(t('zoomReset'))}</button></div>` : ''}
         <button type="button" id="m-toggle-arrow" class="m-btn m-btn-secondary" style="padding:8px;font-size:12px;">${state.showBestArrow ? t('hideBestArrow') : t('showBestArrow')}</button>
-        ${move ? (aiMoveNotes[move.ply]
+        ${!inFree && move ? (aiMoveNotes[move.ply]
           ? `<div class="m-ai-box"><strong>${esc(t('aiCoachTitle'))}</strong>${richText(aiMoveNotes[move.ply])}</div>`
           : `<button type="button" class="m-btn m-btn-ai m-btn-ai-move" data-ply="${move.ply}" style="margin-top:8px;padding:9px;font-size:12.5px;">${esc(t('aiDeepMoveBtn'))}</button>`) : ''}
         <div class="m-moves-strip">${chips}</div>
@@ -959,10 +1083,56 @@
       if (!parsed) return showToast(t('pgnInvalidWarn'));
       analyzeGameMeta({ moves: parsed.moves, pgn: parsed.pgn, playerColor: color, myName: color === 'w' ? parsed.white : parsed.black, opponentName: color === 'w' ? parsed.black : parsed.white, resultText: parsed.result });
     });
-    main.querySelector('#m-prev')?.addEventListener('click', () => { if (state.reviewPly > 0) { state.reviewPly--; render(); } });
-    main.querySelector('#m-next')?.addEventListener('click', () => { if (state.report && state.reviewPly < state.report.allMoves.length) { state.reviewPly++; render(); } });
+    main.querySelector('#m-prev')?.addEventListener('click', () => { if (state.reviewPly > 0) { resetGameSandbox(); state.reviewPly--; render(); } });
+    main.querySelector('#m-next')?.addEventListener('click', () => { if (state.report && state.reviewPly < state.report.allMoves.length) { resetGameSandbox(); state.reviewPly++; render(); } });
+    main.querySelector('#m-game-undo')?.addEventListener('click', () => {
+      if (!gameSandbox || !gameSandbox.history().length) return;
+      gameSandbox.undo();
+      gameSelectedSq = null;
+      gameLegalTargets = [];
+      if (gameSandbox.history().length === 0) resetGameSandbox();
+      else evalGameSandbox();
+      render();
+    });
+    main.querySelector('#m-game-reset')?.addEventListener('click', () => {
+      resetGameSandbox();
+      render();
+    });
+    main.querySelector('#m-game-board-host')?.addEventListener('click', (e) => {
+      if (!state.report || !state.report.ready) return;
+      const svgEl = e.currentTarget.querySelector('svg');
+      if (!svgEl) return;
+      const flipped = state.report.playerColor === 'b';
+      const sq = SVG.clientPointToSquare(svgEl, e.clientX, e.clientY, flipped, true);
+      if (!sq) return;
+      const ply = Math.max(0, Math.min(state.reviewPly, state.report.allMoves.length));
+      const baseFen = ply > 0 ? state.report.allMoves[ply - 1].fenAfter : state.report.allMoves[0].fenBefore;
+      if (!gameSandbox || gameFreeBasePly !== ply) {
+        gameSandbox = new Chess(baseFen);
+        gameFreeBasePly = ply;
+      }
+      if (gameSelectedSq && gameSelectedSq !== sq) {
+        const mv = gameSandbox.move({ from: gameSelectedSq, to: sq, promotion: 'q' });
+        if (mv) {
+          gameSelectedSq = null;
+          gameLegalTargets = [];
+          evalGameSandbox();
+          render();
+          return;
+        }
+      }
+      const piece = gameSandbox.get(sq);
+      if (piece && piece.color === gameSandbox.turn()) {
+        gameSelectedSq = sq;
+        gameLegalTargets = gameSandbox.moves({ square: sq, verbose: true }).map((mv) => ({ to: mv.to, isCapture: !!mv.captured }));
+      } else {
+        gameSelectedSq = null;
+        gameLegalTargets = [];
+      }
+      render();
+    });
     main.querySelector('#m-toggle-arrow')?.addEventListener('click', () => { state.showBestArrow = !state.showBestArrow; render(); });
-    main.querySelectorAll('.m-move-chip').forEach((ch) => ch.addEventListener('click', () => { state.reviewPly = parseInt(ch.dataset.ply, 10) || 0; render(); }));
+    main.querySelectorAll('.m-move-chip').forEach((ch) => ch.addEventListener('click', () => { resetGameSandbox(); state.reviewPly = parseInt(ch.dataset.ply, 10) || 0; render(); }));
     main.querySelectorAll('.m-zoom-trigger').forEach((el) => {
       el.addEventListener('click', () => {
         if (!state.report || !state.report.ready) return;
